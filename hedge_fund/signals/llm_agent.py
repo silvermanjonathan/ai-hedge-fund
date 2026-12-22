@@ -185,6 +185,7 @@ class LLMAgent(AlphaModel):
         except InsufficientData:
             return Preview(school=self.name, ticker=ticker, insufficient=True, cache_dir=self._cache.directory)
         system, user, key = self._prompts(snapshot)
+        cached = self._cache.get(key)
         return Preview(
             school=self.name,
             ticker=ticker,
@@ -192,7 +193,9 @@ class LLMAgent(AlphaModel):
             snapshot_hash=snapshot.content_hash,
             system=system,
             model=self._llm.model,
-            hit=self._cache.get(key) is not None,
+            # The same test predict() applies: a stored answer that would not
+            # parse is asked again, and billed again.
+            hit=cached is not None and "parsed" in cached,
             system_tokens=_tokens(system),
             user_tokens=_tokens(user),
             cache_dir=self._cache.directory,

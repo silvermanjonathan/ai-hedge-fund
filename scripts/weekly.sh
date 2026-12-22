@@ -214,6 +214,14 @@ poetry run aihf-ledger scorecard --horizon 63 "${SINCE_ARG[@]}" \
   --mandate "$HOME_DIR/mandates/value-desk.yaml" \
   --mandate "$HOME_DIR/mandates/resilience-check.yaml"
 
+# The paper book, replayed from every weekly record so far. The date glob
+# leaves out <desk>-run-<date>.json, which a one-off run also writes. A
+# failure here is reported and passed over: it is a report, and the verdicts
+# above are already safe.
+poetry run aihf-ledger book "${SINCE_ARG[@]}" \
+  "$RECORDS"/quality-desk-20*.json "$RECORDS"/value-desk-20*.json "$RECORDS"/resilience-check-20*.json \
+  || echo "paper book skipped: see the error above"
+
 # 4. Cost summary from the INFO lines. Rates come from hedge_fund.llm.pricing,
 # the same table the pre-flight estimate uses — not a second copy here.
 poetry run python - "$HOME_DIR/logs" "$DATE" <<'PY'

@@ -30,8 +30,14 @@ plug into the same engine unchanged.
 Run a fund two ways: **one cycle** (today's data → today's target book) or a
 **backtest** — the same cycle looped over history at the mandate's rebalance
 cadence, producing an equity curve against your benchmark and a full
-`CycleRecord` for every tick. Same code path, so a backtest is honest by
-construction: it's the fund, replayed, not a separate simulator.
+`CycleRecord` for every tick. Same code path: it's the fund, replayed, not a separate
+simulator.
+
+That makes the mechanics honest, not the result. The prompt names the company,
+and a model trained after the period may already know how it turned out, so a
+backtest of the LLM schools can look good for reasons no live run will have.
+Use it to check that a mandate behaves; judge the schools on the forward ledger
+(`aihf-ledger scorecard`, `aihf-ledger book`).
 
 ## Quickstart
 

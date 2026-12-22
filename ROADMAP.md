@@ -10,6 +10,10 @@ read [VISION.md](./VISION.md).
 
 ✅ Shipped · 🚧 In progress · ⬜ Planned
 
+**Shipped Dec 2026:** `aihf-ledger book` replays the saved records as one carried
+book per desk against SPY, so there is a track record to read. It is a report:
+`run_cycle` itself still starts each run from the mandate's capital.
+
 **Current focus:** the persistent ledger. Every run already writes a full receipt
 (positions, cash, NAV, every thesis) — the missing half is *reading* it: seed each
 run's broker from the newest receipt so the fund carries its book between runs and

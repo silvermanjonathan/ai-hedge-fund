@@ -83,3 +83,14 @@ def test_ingest_scorecard_candidates(tmp_path, monkeypatch, capsys):
     csv_text = (tmp_path / "ledger" / "candidates-2026-09-16.csv").read_text()
     assert "facts lag: 10-Q filed 2026-10-30" in csv_text
     assert "wrote" in out.err
+
+
+def test_book_reads_records_and_applies_since(monkeypatch, capsys, tmp_path):
+    paths = []
+    for day, weights in (("2026-09-07", {"OLD": 1.0}), ("2026-09-21", {"AAPL": 0.5})):
+        p = tmp_path / f"desk-{day}.json"
+        p.write_text(json.dumps({"fund": "desk", "as_of": day, "final_weights": weights}))
+        paths.append(str(p))
+    out = _run(monkeypatch, capsys, ["book", *paths, "--since", "2026-09-20", "--today", "2026-09-21"]).out
+    assert "PAPER BOOK" in out and "2026-09-21" in out and "2026-09-07" not in out
+    assert "no records" in _run(monkeypatch, capsys, ["book", *paths, "--since", "2027-01-01"]).out
