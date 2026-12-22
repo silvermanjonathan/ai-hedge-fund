@@ -44,6 +44,7 @@ class Candidate:
     mean_conf_of_agreeing: float | None
     filing_date: str | None
     warnings: list[str] = field(default_factory=list)
+    price_since_filing: float | None = None  # filled by price_move.annotate_price_moves
 
 
 Verdicts = Mapping[str, dict]  # school -> ledger row (same ticker, same filing)
@@ -157,12 +158,13 @@ def render_candidates(candidates: list[Candidate], config: PlaybookConfig | None
     if not candidates:
         lines.append("(no rule fired)")
         return "\n".join(lines)
-    head = f"{'ticker':7}| {'dir':5} | {'rules':36} | {'conf':>5} | {'bull':>4} {'bear':>4} {'neut':>4} | {'filing':10} | warnings"  # noqa: E501
+    head = f"{'ticker':7}| {'dir':5} | {'rules':36} | {'conf':>5} | {'bull':>4} {'bear':>4} {'neut':>4} | {'filing':10} | {'since filing':>12} | warnings"  # noqa: E501
     lines += [head, "-" * len(head)]
     for c in candidates:
         conf = "-" if c.mean_conf_of_agreeing is None else f"{c.mean_conf_of_agreeing:.0f}"
+        move = "-" if c.price_since_filing is None else f"{c.price_since_filing:+.0%}"
         lines.append(
-            f"{c.ticker:7}| {c.direction:5} | {', '.join(c.rules_fired):36} | {conf:>5} | {len(c.schools_bullish):>4} {len(c.schools_bearish):>4} {len(c.schools_neutral):>4} | {c.filing_date or '-':10} | {'; '.join(c.warnings)}"  # noqa: E501
+            f"{c.ticker:7}| {c.direction:5} | {', '.join(c.rules_fired):36} | {conf:>5} | {len(c.schools_bullish):>4} {len(c.schools_bearish):>4} {len(c.schools_neutral):>4} | {c.filing_date or '-':10} | {move:>12} | {'; '.join(c.warnings)}"  # noqa: E501
         )
     return "\n".join(lines)
 
