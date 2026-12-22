@@ -117,7 +117,8 @@ def test_bullish_and_bearish_signed_returns(tmp_path):
     )
     assert b.n == 2 and b.hit_rate == 0.0 and b.mean_signed < 0
     assert a.conf_weighted_mean == pytest.approx((0.8 * (1.01**21 - 1) + 0.6 * (1 - 0.99**21)) / 1.4, rel=1e-6)
-    assert a.stderr is not None and a.median_signed is not None
+    assert a.stderr is None and a.n_weeks == 1  # one week has no spread between weeks to measure
+    assert a.median_signed is not None
 
 
 def test_neutral_excluded_from_returns_but_counted_in_share(tmp_path):
@@ -135,9 +136,12 @@ def test_rows_younger_than_the_horizon_are_excluded(tmp_path):
 
 
 def test_unpriced_rows_are_skipped(tmp_path):
+    class NoPrices(FakeData):
+        def get_prices(self, ticker, start_date, end_date, **kw):
+            return [] if ticker == "UP" else super().get_prices(ticker, start_date, end_date)
+
     r = _row("a", "UP", "bullish", 80, 0)
-    r["entry_close"] = None
-    card = scorecard(_ledger(tmp_path, [r]), FakeData(), _today(40), horizons=(21,), min_calls=1)
+    card = scorecard(_ledger(tmp_path, [r]), NoPrices(), _today(40), horizons=(21,), min_calls=1)
     row = _find(card, "a", 21)
     # No priced rows -> nothing scored, so no verdict is offered. Coverage,
     # not status, carries the reason (see ledger/coverage.py).
@@ -149,7 +153,8 @@ def test_status_earned_probation_and_coverage(tmp_path):
     coverage says whether it does."""
     # Distinct tickers, not repeats of one: under rule 3 a second verdict
     # on the same name supersedes the first rather than adding a call.
-    good = [_row("g", f"UP{i}", "bullish", 70, 0, key=f"g{i}") for i in range(25)]
+    # Spread over five weeks: "earned" needs more than one entry week.
+    good = [_row("g", f"UP{i}", "bullish", 70, i, key=f"g{i}") for i in range(25)]
     bad = [_row("p", f"UP{i}", "bearish", 70, 0, key=f"p{i}") for i in range(25)]
     few = [_row("f", f"UP{i}", "bullish", 70, 0, key=f"f{i}") for i in range(5)]
     card = scorecard(
@@ -392,7 +397,7 @@ def test_null_filing_dates_fall_back_to_the_date_test(tmp_path):
     match — rows predating the field must not collapse into each other."""
     far = [
         _row("a", "UP", "bullish", 70, 0, key="n1"),
-        _row("a", "UP", "bullish", 70, FAR, key="n2"),
+        _row("a", "UP", "bearish", 70, FAR, key="n2"),
     ]
     near = [
         _row("b", "UP", "bullish", 70, 0, key="n3"),
@@ -401,10 +406,128 @@ def test_null_filing_dates_fall_back_to_the_date_test(tmp_path):
     # One filing_date present, one absent: still not a match.
     mixed = [
         _row("c", "UP", "bullish", 70, 0, key="n5", filing_date="2026-08-13"),
-        _row("c", "UP", "bullish", 70, FAR, key="n6"),
+        _row("c", "UP", "bearish", 70, FAR, key="n6"),
     ]
     card = scorecard(_ledger(tmp_path, far + near + mixed), FakeData(), _today(200), horizons=(63,), min_calls=1)
 
     assert _find(card, "a", 63).n == 2, "null != null, so only the horizon test applies"
     assert _find(card, "b", 63).n == 1, "and that test still disqualifies a row revised inside its horizon"
     assert _find(card, "c", 63).n == 2, "a known date does not match an unknown one"
+
+
+# --- views: a repeated verdict continues the call -----------------------
+
+
+def test_a_view_repeated_on_a_new_filing_is_scored_once_from_its_first_entry(tmp_path):
+    """The bug this replaces: the day-50 repeat used to void the first call,
+    so a school that never changed its mind had nothing scored at 63 days."""
+    rows = [
+        _row("a", "UP", "bullish", 70, 0, key="q1", filing_date="2026-01-02"),
+        _row("a", "UP", "bullish", 75, 50, key="q2", filing_date="2026-03-12"),
+        _row("a", "UP", "bullish", 80, 112, key="q3", filing_date="2026-06-05"),
+    ]
+    card = scorecard(_ledger(tmp_path, rows), FakeData(), _today(240), horizons=(63, 126), min_calls=1)
+
+    for h in (63, 126):
+        assert _find(card, "a", h).n == 1, "one standing view is one call, however often it is repeated"
+        assert _find(card, "a", h).mean_signed == pytest.approx(1.01**h - 1)
+
+
+def test_a_repeat_does_not_shield_a_view_that_flips_inside_the_horizon(tmp_path):
+    rows = [
+        _row("a", "UP", "bullish", 70, 0, key="q1", filing_date="2026-01-02"),
+        _row("a", "UP", "bullish", 70, 30, key="q2", filing_date="2026-02-12"),
+        _row("a", "UP", "bearish", 70, 60, key="q3", filing_date="2026-03-26"),
+    ]
+    a = _find(
+        scorecard(_ledger(tmp_path, rows), FakeData(), _today(200), horizons=(63,), min_calls=1),
+        "a",
+        63,
+    )
+    assert a.n == 1 and a.mean_signed < 0, "only the bearish call stood; the repeat is not a call of its own"
+
+
+def test_a_model_switch_ends_a_view_even_when_the_new_model_agrees(tmp_path):
+    """On day 80 only the first call is old enough, and it was cut short on
+    day 30, so nothing scores. The same rows from one model score once."""
+
+    def n(*models):
+        rows = [
+            {**_row("a", "UP", "bullish", 70, 0, key="v1", filing_date="2026-01-02"), "model": models[0]},
+            {**_row("a", "UP", "bullish", 70, 30, key="v2", filing_date="2026-02-12"), "model": models[1]},
+        ]
+        card = scorecard(_ledger(tmp_path, rows), FakeData(), _today(80), horizons=(63,), min_calls=1)
+        return _find(card, "a", 63).n
+
+    assert n("m-1", "m-2") == 0
+    assert n("m-1", "m-1") == 1
+
+
+def test_rows_without_a_model_read_as_the_default_of_their_day():
+    from hedge_fund.ledger.score import _views
+
+    def row(day, **extra):
+        return {"signal": "bullish", "event_date": day, **extra}
+
+    # The Nov 30 cohort predates the field, and its first recorded successor
+    # must continue it rather than look like a switch.
+    assert len(_views([row("2026-11-30"), row("2027-02-22", model="claude-fable-5-2")])) == 1
+    assert len(_views([row("2026-11-21"), row("2026-11-30")])) == 2
+
+
+def test_repeats_still_count_toward_the_universe_bar(tmp_path):
+    """Four names shown on day 50, three of them repeats. The new call is
+    graded against all four; the repeats are not graded a second time."""
+    first = [_row("a", f"FLAT{i}", "bullish", 70, 0, key=f"old{i}") for i in range(3)]
+    again = [_row("a", f"FLAT{i}", "bullish", 70, 50, key=f"new{i}") for i in range(3)]
+    fresh = [_row("a", "UP", "bullish", 70, 50, key="up")]
+    card = scorecard(_ledger(tmp_path, first + again + fresh), FakeData(), _today(100), horizons=(21,), min_calls=1)
+    a = _find(card, "a", 21)
+    assert a.n == 4 and a.n_vs_universe == 1
+    assert a.mean_vs_universe == pytest.approx(0.75 * (1.01**21 - 1))
+
+
+# --- splits, and what "earned" takes ------------------------------------
+
+
+def test_a_split_after_entry_is_not_a_loss(tmp_path):
+    """The ledger stored 400 on the day; a 4:1 split later, the same close
+    reads 100 in the adjusted series. The stock never moved."""
+    r = _row("a", "FLAT", "bullish", 80, 0)
+    r["entry_close"] = 400.0
+    card = scorecard(_ledger(tmp_path, [r]), FakeData(), _today(40), horizons=(21,), min_calls=1)
+    assert _find(card, "a", 21).mean_signed == pytest.approx(0.0)
+
+
+def test_one_good_week_is_unclear_not_earned(tmp_path):
+    rows = [_row("g", f"UP{i}", "bullish", 70, 0, key=f"g{i}") for i in range(25)]
+    g = _find(
+        scorecard(_ledger(tmp_path, rows), FakeData(), _today(120), horizons=(63,), min_calls=20),
+        "g",
+        63,
+    )
+    assert g.n == 25 and g.n_weeks == 1 and g.stderr is None and g.status == "unclear"
+
+
+def test_judge_needs_the_mean_to_clear_its_margin():
+    from hedge_fund.ledger.score import _judge
+
+    def anchor(mean, hit=0.6, stderr=0.01, n_weeks=10):
+        return {"mean_signed": mean, "hit_rate": hit, "stderr": stderr, "n_weeks": n_weeks}
+
+    # One-sided 95% t with nine degrees of freedom is 1.833.
+    assert _judge(anchor(0.0184)) == "earned"
+    assert _judge(anchor(0.0183)) == "unclear"
+    assert _judge(anchor(0.05, hit=0.5)) == "probation"
+    assert _judge(anchor(-0.05)) == "probation"
+
+
+def test_clustered_stderr_matches_the_plain_one_when_every_call_has_its_own_week():
+    import statistics
+
+    from hedge_fund.ledger.score import _clustered_stderr
+
+    xs = [0.1, -0.2, 0.3, 0.05]
+    assert _clustered_stderr(xs, [(2026, w) for w in range(4)]) == pytest.approx(statistics.stdev(xs) / 2)
+    # Two weeks that each agree internally: two observations, not four.
+    assert _clustered_stderr([0.1, 0.1, 0.3, 0.3], [(2026, 1)] * 2 + [(2026, 2)] * 2) == pytest.approx(0.1)

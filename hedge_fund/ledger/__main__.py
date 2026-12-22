@@ -17,6 +17,7 @@ from datetime import date
 from hedge_fund.config import apply_credentials
 from hedge_fund.data import open_data_client
 from hedge_fund.data.edgar import EdgarClient, EdgarError
+from hedge_fund.data.errors import DataClientError
 from hedge_fund.ledger.carry import carried_tickers, holders
 from hedge_fund.ledger.coverage import mandate_paths, staffed_schools
 from hedge_fund.ledger.history import (
@@ -25,6 +26,7 @@ from hedge_fund.ledger.history import (
     render_ticker_history,
     ticker_history,
 )
+from hedge_fund.ledger.price_move import annotate_price_moves
 from hedge_fund.ledger.rules import (
     playbook,
     PlaybookConfig,
@@ -194,6 +196,12 @@ def main(argv: list[str] | None = None) -> None:
         except EdgarError as exc:
             print(f"aihf-ledger: staleness check skipped: {exc}", file=sys.stderr)
             stale = []
+        # And has the price left the multiple the schools judged behind?
+        try:
+            with open_data_client() as fd:
+                annotate_price_moves(candidates, fd, args.today)
+        except DataClientError as exc:
+            print(f"aihf-ledger: price moves skipped: {exc}", file=sys.stderr)
         print(render_candidates(candidates, cfg))
         print(f"stale facts: {', '.join(stale) if stale else 'none'}")
         out = write_candidates_csv(candidates, ledger.path.parent / f"candidates-{args.today}.csv")

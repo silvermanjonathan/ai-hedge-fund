@@ -830,6 +830,23 @@ is still open:
    visible time cost, which makes prompt discipline mechanical instead of
    remembered.
 
+   **Amended (Dec 2026): what counts as a revision.** The code ended a
+   verdict at the next row for that name even when the row said the same
+   thing. Companies file about every 63 trading days, so applying it to
+   the 2025-26 filing dates of 21 screened names let 46% of verdicts reach
+   63 days and none reach 126. A verdict now ends only when the signal or
+   the model changes. The run of agreeing rows between is one *view*,
+   scored once per horizon from its first entry, so `n` counts opinions
+   and not filings. A same-filing re-ask that changes the signal or the
+   model still drops the row it replaced. The live position is unchanged:
+   it is the latest row for the name.
+
+   The same change re-reads entry prices from the exit's own price series
+   (a stored close goes stale at the next split), and gives "earned" a
+   margin of error with same-week calls grouped. The old test, mean above
+   zero and over half the calls right, passed a simulated school with no
+   skill 35-43% of the time.
+
 10. **Eight persona prompts never defined confidence, and confidence sizes
     the position. This was a live correctness bug, not a polish item.**
 

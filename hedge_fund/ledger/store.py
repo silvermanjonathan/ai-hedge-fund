@@ -18,7 +18,9 @@ price, so a school can hold two rows for one name weeks apart. Both are an
 honest record of what it said when; whether the SCORER should treat them as
 two observations is a separate question (see ARCHITECTURE.md §11.10). The entry price is the last close on or before the
 event date, from the data client; if it cannot be fetched the row is kept
-with a null price and the scorer leaves it out. No price is ever estimated.
+with a null price. No price is ever estimated. The stored closes are a
+record of the day; the scorer re-reads its own, because a later split
+rescales the price series and leaves these behind.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LEDGER_PATH = USER_DIR / "ledger" / "verdicts.jsonl"
 BENCHMARK = "SPY"
-_PRICE_LOOKBACK_DAYS = 7
+PRICE_LOOKBACK_DAYS = 7
 
 FIELDS = (
     "key",
@@ -55,6 +57,7 @@ FIELDS = (
     "logged_at",
     "entry_close",
     "spy_close",
+    "model",
     "thesis",
 )
 
@@ -207,6 +210,8 @@ class Ledger:
                         "logged_at": logged_at,
                         "entry_close": close_for(signal["ticker"]),
                         "spy_close": close_for(BENCHMARK),
+                        # The scorer ends a view when the model changes.
+                        "model": meta.get("model"),
                         "thesis": signal.get("reasoning"),
                     }
                     self._keys.add(key)
@@ -250,7 +255,7 @@ def _recency(row: dict) -> tuple[str, str, str]:
 def _close_on_or_before(data_client: DataClient, ticker: str, day: str) -> float | None:
     """The last close on or before *day* (the get_market_cap rule), or None
     with a warning when the data client cannot supply one."""
-    start = (date.fromisoformat(day) - timedelta(days=_PRICE_LOOKBACK_DAYS)).isoformat()
+    start = (date.fromisoformat(day) - timedelta(days=PRICE_LOOKBACK_DAYS)).isoformat()
     try:
         bars = [b for b in data_client.get_prices(ticker, start, day) if b.time[:10] <= day]
     except Exception as exc:  # the ledger keeps the verdict; the scorer skips the row
