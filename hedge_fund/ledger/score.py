@@ -143,6 +143,7 @@ class Scorecard:
     horizons: tuple[int, ...]
     rows: list[ScoreRow]
     since: str | None = None
+    unpriced: tuple[str, ...] = ()  # tickers with a graded call whose prices are missing or stop early
 
     @property
     def coverage_by_state(self) -> dict[str, list[str]]:
@@ -188,6 +189,12 @@ class Scorecard:
             lines.append(
                 f"{school:26}|    - |    - |     - |      - |                  - |            - |        - |         - | {state:12} | not ranked{detail}"  # noqa: E501
             )  # noqa: E501
+        if self.unpriced:
+            lines += [
+                "",
+                f"No prices, or prices that stop early: {', '.join(self.unpriced)}. Calls on these are left out of the "
+                "table wherever a horizon cannot be measured.",
+            ]
         return "\n".join(lines)
 
     def _render_coverage(self) -> str:
@@ -225,6 +232,7 @@ class Scorecard:
                 "min_calls": self.min_calls,
                 "horizons": list(self.horizons),
                 "since": self.since,
+                "unpriced": list(self.unpriced),
                 "rows": [asdict(r) for r in self.rows],
             },
             indent=2,
@@ -299,6 +307,8 @@ def scorecard(
     max_h = max(horizons)
     bars_cache: dict[tuple[str, str], tuple[float | None, list[tuple[str, float]]]] = {}
 
+    unpriced: set[tuple[str, str]] = set()  # (ticker, event_date) with a hole a wait will not fill
+
     def priced(ticker: str, event_date: str) -> tuple[float | None, list[tuple[str, float]]]:
         """(entry close, [(day, close) for each trading day after it]).
 
@@ -319,6 +329,11 @@ def scorecard(
                 bars = []
             days = sorted((b.time[:10], b.close) for b in bars if b.time[:10] <= today)
             before = [close for day, close in days if day <= event_date]
+            # A verdict too young for a horizon has prices up to now; one on
+            # a delisted name does not, and would otherwise just never score.
+            recent = (end - timedelta(days=PRICE_LOOKBACK_DAYS)).isoformat()
+            if not before or days[-1][0] < recent:
+                unpriced.add(key)
             bars_cache[key] = (before[-1] if before else None, [d for d in days if d[0] > event_date])
         return bars_cache[key]
 
@@ -452,7 +467,19 @@ def scorecard(
                     **s,
                 )
             )
-    return Scorecard(today=today, min_calls=min_calls, horizons=tuple(horizons), rows=out, since=since)
+    missing = {
+        r["ticker"]
+        for r in rows
+        if r["key"] in openers and r["signal"] != "neutral" and (r["ticker"], r["event_date"]) in unpriced
+    }
+    return Scorecard(
+        today=today,
+        min_calls=min_calls,
+        horizons=tuple(horizons),
+        rows=out,
+        since=since,
+        unpriced=tuple(sorted(missing)),
+    )
 
 
 def _model(row: dict) -> str:

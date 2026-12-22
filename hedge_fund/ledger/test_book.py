@@ -84,6 +84,15 @@ def test_an_unpriced_target_is_not_bought_but_a_failed_request_propagates():
         replay("d", {D1: {"BOOM": 1.0}}, FakeData(), D2)
 
 
+def test_a_target_that_could_not_be_bought_is_named_with_its_size():
+    data = FakeData(A=FLAT, LATE={D3: 100.0})
+    targets = {D1: {"A": 0.5, "LATE": 0.02}, D2: {"A": 0.5, "LATE": -0.03}, D3: {"A": 0.5, "LATE": 0.02}}
+    book = replay("d", targets, data, D3)
+    assert book.skipped == {"LATE": [0.02, -0.03]}
+    assert "approximate: LATE (2 of 3 records, up to -3.0%)" in render_books([book])
+    assert "approximate" not in render_books([replay("d", {D1: {"A": 1.0}}, data, D3)])
+
+
 def test_each_name_is_requested_once_so_a_split_cannot_straddle_two_requests():
     data = FakeData(A=FLAT)
     replay("d", {D1: {"A": 1.0}, D2: {"A": 0.5}, D3: {"A": 1.0}}, data, D3)

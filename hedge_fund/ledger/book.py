@@ -18,6 +18,9 @@ What it assumes, all of it visible in the output or here:
   for the book and for SPY alike.
 - A held name whose prices stop (a delisting, a halt) keeps its last close,
   is sold there at the next record, and is named under the table until then.
+- A target with no recent price is not bought, and its share stays in cash.
+  It is named under the table with how often and how much, because a book
+  missing names is not the book the desk asked for.
 - Value is sampled at each record and today, so a drawdown between two
   records is missed.
 """
@@ -55,6 +58,8 @@ class DeskBook:
     traded: float  # dollars traded per dollar of NAV, summed over rebalances
     cost: float  # the part of starting capital spent on trading
     stale: list[str] = field(default_factory=list)  # held now, with no recent price
+    skipped: dict[str, list[float]] = field(default_factory=dict)  # ticker -> each target weight not bought
+    n_records: int = 0
 
     @property
     def total_return(self) -> float:
@@ -137,6 +142,7 @@ def replay(
     shares: dict[str, float] = {}
     cash, traded, cost = 1.0, 0.0, 0.0
     points: list[Point] = []
+    skipped: dict[str, list[float]] = defaultdict(list)
     for day in days + ([today] if today > days[-1] else []):
         # A held name was priced when it was bought, so a close always exists.
         nav = cash + sum(n * closes.at(t, day)[0] for t, n in shares.items())
@@ -148,6 +154,8 @@ def replay(
                 close, recent = closes.at(ticker, day)
                 if recent:
                     wanted[ticker] = weight * nav / close
+                else:
+                    skipped[ticker].append(weight)
             moved = sum(
                 abs(wanted.get(t, 0.0) - shares.get(t, 0.0)) * closes.at(t, day)[0] for t in set(wanted) | set(shares)
             )
@@ -167,6 +175,8 @@ def replay(
         traded=traded,
         cost=cost,
         stale=sorted(t for t in shares if not closes.at(t, end.day)[1]),
+        skipped=dict(skipped),
+        n_records=len(days),
     )
 
 
@@ -189,4 +199,10 @@ def render_books(books: list[DeskBook], cost_bps: float = DEFAULT_COST_BPS) -> s
     for b in books:
         if b.stale:
             lines.append(f"{b.desk}: no recent price for {', '.join(b.stale)}; held at the last close")
+        if b.skipped:
+            names = ", ".join(
+                f"{t} ({len(ws)} of {b.n_records} records, up to {max(ws, key=abs):+.1%})"
+                for t, ws in sorted(b.skipped.items())
+            )
+            lines.append(f"{b.desk}: not bought for want of a price, so the return is approximate: {names}")
     return "\n".join(lines)
