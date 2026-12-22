@@ -31,6 +31,26 @@ def test_non_abstained_zero_dilutes():
     assert result.convictions["AAPL"] == pytest.approx(0.5)
 
 
+def test_cannot_tell_is_not_a_neutral_vote():
+    """One 80% bullish view beside three "insufficient" answers stays 80%.
+    A judged neutral still dilutes, and so does nothing else here."""
+
+    def blended(basis):
+        others = [_sig(m, "AAPL", 0.0) for m in "bcd"]
+        for s in others:
+            s.metadata["basis"] = basis
+        return blend_signals([_sig("a", "AAPL", 0.8), *others], dict.fromkeys("abcd", 1.0), 1.0).convictions["AAPL"]
+
+    assert blended("insufficient") == pytest.approx(0.8)
+    assert blended("judged") == pytest.approx(0.2)
+
+
+def test_a_directional_call_marked_insufficient_still_votes():
+    signal = _sig("a", "AAPL", -0.4)
+    signal.metadata["basis"] = "insufficient"
+    assert blend_signals([signal], {"a": 1.0}, 1.0).convictions["AAPL"] == pytest.approx(-0.4)
+
+
 def test_weights_sum_to_gross_target():
     signals = [
         _sig("a", "AAPL", 0.8),

@@ -129,6 +129,20 @@ def test_a_fully_cached_cycle_estimates_at_zero(tmp_path):
     assert est.exact and "0 of 2 calls would be billed" in est.render()
 
 
+def test_a_stored_answer_that_would_not_parse_is_billed_again(tmp_path):
+    """predict() re-asks when only the raw response was saved, so counting
+    the file as a hit put a paid call in the free column."""
+    agent = Agent(PromptCache(tmp_path / "llm"))
+    data = Data()
+    key = agent.preview("AAA", "2026-01-05", data).key
+    agent._cache.put(key, {"agent": "tester", "ticker": "AAA", "response": "?", "parse_error": "no JSON"})
+
+    est = estimate(_fund(agent), "2026-01-05", ["AAA"], data)
+
+    assert (est.hits, est.misses) == (0, 1)
+    assert est.cost > 0
+
+
 def test_the_estimate_never_calls_a_model(tmp_path):
     """StubLLM.complete raises; reaching it fails the test."""
     agent = Agent(PromptCache(tmp_path / "llm"))

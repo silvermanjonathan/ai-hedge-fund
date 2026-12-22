@@ -18,6 +18,7 @@ from hedge_fund.config import apply_credentials
 from hedge_fund.data import open_data_client
 from hedge_fund.data.edgar import EdgarClient, EdgarError
 from hedge_fund.data.errors import DataClientError
+from hedge_fund.ledger.book import DEFAULT_COST_BPS, load_targets, render_books, replay
 from hedge_fund.ledger.carry import carried_tickers, holders
 from hedge_fund.ledger.coverage import mandate_paths, staffed_schools
 from hedge_fund.ledger.history import (
@@ -123,6 +124,18 @@ def main(argv: list[str] | None = None) -> None:
     p_tick.add_argument("symbol")
     p_tick.add_argument("--no-theses", action="store_true", help="signals only, omit the reasoning")
 
+    p_book = sub.add_parser("book", help="each desk's paper book, carried from record to record, against SPY")
+    p_book.add_argument(
+        "records",
+        nargs="+",
+        help="the desk's weekly record files. Pass only those: a one-off run of the same mandate is a different book",
+    )
+    p_book.add_argument("--today", default=date.today().isoformat(), help="value the book on this date (default today)")
+    p_book.add_argument(
+        "--since", metavar="YYYY-MM-DD", help="start the book at the first record on or after this date"
+    )
+    p_book.add_argument("--cost-bps", type=float, default=DEFAULT_COST_BPS, help="trading cost per dollar traded")
+
     args = parser.parse_args(argv)
 
     ledger = Ledger(args.ledger)
@@ -154,6 +167,17 @@ def main(argv: list[str] | None = None) -> None:
         if not args.json:
             where = ", ".join(p.name for p in paths) if paths else "none found"
             print(f"\nStaffing read from: {where}", file=sys.stderr)
+        return
+
+    if args.command == "book":
+        targets = load_targets(args.records)
+        books = []
+        with open_data_client() as fd:
+            for desk, by_day in sorted(targets.items()):
+                kept = {d: w for d, w in by_day.items() if d <= args.today and (not args.since or d >= args.since)}
+                if kept:
+                    books.append(replay(desk, kept, fd, args.today, cost_bps=args.cost_bps))
+        print(render_books(books, args.cost_bps) if books else "paper book: no records in range")
         return
 
     if args.command == "carried":

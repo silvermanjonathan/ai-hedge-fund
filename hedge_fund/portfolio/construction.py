@@ -42,8 +42,10 @@ def blend_signals(
     its answer would not parse, or the snapshot was too thin) is excluded
     from numerator AND denominator: "no opinion" must not masquerade as
     "opinion: neutral". Infrastructure failures never reach here; they
-    abort the cycle, so an abstention always means a model was asked. A non-abstained 0.0
-    (e.g. PEAD outside its window) is a real neutral vote and dilutes.
+    abort the cycle, so an abstention always means a model was asked. A neutral whose basis is
+    "insufficient" is excluded for the same reason: the school answered, but
+    its answer was that it could not tell. Any other non-abstained 0.0 (a
+    judged neutral, or PEAD outside its window) is a real vote and dilutes.
 
     With market_neutral, convictions are demeaned cross-sectionally before
     scaling — what a pod does with analyst rankings: long the names the desk
@@ -63,7 +65,7 @@ def blend_signals(
     weighted_sum: dict[str, float] = {}
     weight_total: dict[str, float] = {}
     for signal in signals:
-        if signal.metadata.get("abstained") is True:
+        if signal.metadata.get("abstained") is True or _cannot_tell(signal):
             continue
         w = model_weights[signal.model_name]
         weighted_sum[signal.ticker] = weighted_sum.get(signal.ticker, 0.0) + w * signal.value
@@ -86,3 +88,9 @@ def blend_signals(
         weights = {t: c / gross * gross_target for t, c in scaled.items()}
 
     return BlendResult(convictions=convictions, weights=weights)
+
+
+def _cannot_tell(signal: Signal) -> bool:
+    """A neutral given because the snapshot was too thin to judge. A
+    directional call marked insufficient still votes: it took a side."""
+    return signal.value == 0 and signal.metadata.get("basis") == "insufficient"

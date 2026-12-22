@@ -69,6 +69,8 @@ Backtest the mandate over history at its rebalance cadence:
 aihf ~/.hedge-fund/mandates/example.yaml --tickers AAPL,MSFT --backtest
 ```
 
+A backtest of the LLM schools is not evidence of skill: the prompt names the company, and the model may already know what happened to it. The forward ledger is the evidence.
+
 A mandate is the desk — strategies, staff, risk, capital, cadence — and never names tickers; `--tickers` says what to point it at for this run.
 
 ## Development
@@ -108,6 +110,8 @@ Claude models — `claude-fable-5-2` (the default; `claude-fable-5-1` before 202
 - **The ledger** (`aihf-ledger ingest`) logs each distinct verdict once — identity is (school, ticker, snapshot hash) — with the close on the day it was first made and SPY the same day. A school re-reasons only when a filing changes, so a week with no new filings costs nothing: every verdict is a cache hit and the ledger adds no rows.
 - **The scorecard** (`aihf-ledger scorecard`) grades each school per horizon (21, 63, 126 trading days) on excess return over SPY signed by the call, and against the equal-weight return of the names it saw that day. A call is a view: consecutive verdicts with the same signal from the same model count once, from the first entry, and score if the view stood for the whole horizon, so a new filing that changes nothing does not restart the clock. Below 20 scored calls it reads `provisional`. At 20 it reads `earned` only if the 63-day mean clears its margin of error (calls entered in the same week grouped) with more than half the calls right, `unclear` if it is positive but within that margin, and `probation` otherwise.
 - **The playbook** (`aihf-ledger candidates`) combines the latest verdicts per ticker, restricted to schools reasoning on the same filing, through a few rules (consensus, contrarian, `resilience_confirmed` = resilient balance sheet plus schools bullish, and a forensic warning tag). The output is a list for review, written to `~/.hedge-fund/ledger/candidates-<date>.csv`. It is not orders, not advice.
+
+- **The paper book** (`aihf-ledger book`) replays each desk's weekly records as one continuous book: hold last week's weights, trade to this week's at 10 bps per dollar, and compare with SPY. It is simulated, and leaves out dividends, interest and borrow costs. It is worked out from the records each time, so it starts from the first one on disk.
 
 Because the universes are re-selected weekly from a current screen, a name can enter or leave between runs; the ledger keeps every verdict ever made regardless.
 
