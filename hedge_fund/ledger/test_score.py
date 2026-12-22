@@ -146,6 +146,23 @@ def test_unpriced_rows_are_skipped(tmp_path):
     # No priced rows -> nothing scored, so no verdict is offered. Coverage,
     # not status, carries the reason (see ledger/coverage.py).
     assert row.n == 0 and row.status == "-"
+    assert card.unpriced == ("UP",)
+    assert "stop early: UP." in card.render()
+
+
+def test_a_name_whose_prices_stop_is_named_but_a_young_call_is_not(tmp_path):
+    """Both have too few bars to score. Only one of them ever will."""
+
+    class Delisted(FakeData):
+        def get_prices(self, ticker, start_date, end_date, **kw):
+            bars = super().get_prices(ticker, start_date, end_date)
+            return [b for b in bars if ticker != "GONE" or b.time[:10] <= _today(10)]
+
+    rows = [_row("a", "GONE", "bullish", 80, 0), _row("a", "UP", "bullish", 80, 35)]
+    rows.append(_row("a", "GONE2", "neutral", 50, 0))
+    card = scorecard(_ledger(tmp_path, rows), Delisted(), _today(40), horizons=(21,), min_calls=1)
+    assert _find(card, "a", 21).n == 0
+    assert card.unpriced == ("GONE",)
 
 
 def test_status_earned_probation_and_coverage(tmp_path):
